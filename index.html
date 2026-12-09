@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Сбор</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #FFF8F3; padding: 16px; }
+    .container { max-width: 600px; margin: 0 auto; }
+    h1 { font-size: 24px; margin-bottom: 8px; }
+    .meta { color: #666; font-size: 14px; margin-bottom: 20px; }
+    .card { background: white; border-radius: 14px; padding: 16px; margin-bottom: 12px; border: 1px solid #EADFD6; }
+    .mark { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .mark-icon { color: #2E7D32; font-size: 20px; }
+    .mark-info { flex: 1; }
+    .mark-name { font-weight: 600; font-size: 16px; }
+    .mark-item { color: #666; font-size: 14px; }
+    .mark-amount { font-weight: 600; }
+    .summary { background: #FFF1E8; border-radius: 14px; padding: 16px; margin-top: 20px; }
+    .summary-title { font-weight: 700; font-size: 17px; margin-bottom: 8px; }
+    .form { margin-top: 24px; }
+    .form input, .form button { width: 100%; padding: 12px; margin-bottom: 12px; border-radius: 8px; border: 1px solid #EADFD6; font-size: 16px; }
+    .form button { background: #E4572E; color: white; border: none; font-weight: 600; cursor: pointer; }
+    .form button:disabled { opacity: 0.6; }
+    .checkbox { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .install { text-align: center; margin-top: 24px; padding: 16px; background: white; border-radius: 14px; border: 1px solid #EADFD6; }
+    .loading { text-align: center; padding: 40px; color: #666; }
+    .error { color: #c62828; }
+  </style>
+</head>
+<body>
+  <div class="container" id="content">
+    <div class="loading">Загрузка...</div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://gzqbjlfosyuovunleray.supabase.co';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd6cWJqbGZvc3l1b3Z1bmxlcmF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUwMjY4OTAsImV4cCI6MjExMDYwMjg5MH0.bhr1jgFsn1HgpzOaGt1_-jwFmcqX3YmcRa-Qn4hTb8c';
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const code = urlParams.get('code');
+
+    if (!code) {
+      document.getElementById('content').innerHTML = '<div class="loading error">Неверная ссылка: отсутствует код</div>';
+    } else {
+      loadGathering(code);
+    }
+
+    async function loadGathering(code) {
+      try {
+        const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/sb_share_page', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': 'Bearer ' + SUPABASE_ANON_KEY
+          },
+          body: JSON.stringify({ p_share_code: code })
+        });
+
+        const data = await res.json();
+
+        if (!data || data.ok !== true) {
+          document.getElementById('content').innerHTML = '<div class="loading error">Сбор не найден</div>';
+          return;
+        }
+
+        renderGathering(data);
+      } catch (err) {
+        document.getElementById('content').innerHTML = '<div class="loading error">Ошибка загрузки: ' + err.message + '</div>';
+      }
+    }
+
+    function renderGathering(data) {
+      const g = data.gathering;
+      const marks = data.marks || [];
+      const total = data.total || 0;
+      const people = data.people || 0;
+      const perPerson = data.per_person || 0;
+
+      const html = `
+        <h1>${escapeHtml(g.title || 'Сбор')}</h1>
+        <div class="meta">${formatDate(g.event_date)} · план ${g.people_plan || '—'} чел. · код ${code}</div>
+
+        <div class="card">
+          <h2 style="font-size: 17px; margin-bottom: 12px;">Кто что берёт</h2>
+          ${marks.length === 0 ? '<p style="color: #666;">Пока никто не отметился</p>' : marks.map(m => `
+            <div class="mark">
+              <div class="mark-icon">✓</div>
+              <div class="mark-info">
+                <div class="mark-name">${escapeHtml(m.name)}${m.is_driver ? ' · за рулём' : ''}</div>
+                ${m.item ? '<div class="mark-item">' + escapeHtml(m.item) + '</div>' : ''}
+              </div>
+              ${m.amount > 0 ? '<div class="mark-amount">' + formatMoney(m.amount) + '</div>' : ''}
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="summary">
+          <div class="summary-title">Кто сколько должен</div>
+          ${people === 0 ? '<p>Добавь участников и суммы — посчитаем автоматически.</p>' : 
+            '<p style="font-size: 16px;">' + people + ' чел. по ' + formatMoney(perPerson) + '</p>' +
+            '<p style="color: #666; font-size: 14px;">Всего потрачено: ' + formatMoney(total) + '</p>'
+          }
+        </div>
+
+        <form class="form" id="markForm">
+          <h2 style="font-size: 17px; margin-bottom: 12px;">Добавить свою отметку</h2>
+          <input type="text" id="name" placeholder="Имя" required>
+          <input type="text" id="item" placeholder="Что берёшь (мясо, уголь, веники…)">
+          <input type="number" id="amount" placeholder="Сколько потратил, ₽ (можно 0)" step="0.01">
+          <div class="checkbox">
+            <input type="checkbox" id="driver">
+            <label for="driver">За рулём</label>
+          </div>
+          <button type="submit">Добавить</button>
+        </form>
+
+        <div class="install">
+          <p style="font-weight: 600;">Собрать свою субботу</p>
+          <p style="color: #666; font-size: 14px; margin-top: 4px;">Приложение для организаторов</p>
+          <p style="font-size: 12px; color: #999;">(Ссылка на APK будет на этапе 3)</p>
+        </div>
+      `;
+
+      document.getElementById('content').innerHTML = html;
+
+      document.getElementById('markForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('name').value.trim();
+        const item = document.getElementById('item').value.trim();
+        const amount = parseFloat(document.getElementById('amount').value) || 0;
+        const isDriver = document.getElementById('driver').checked;
+
+        if (!name) return;
+
+        const btn = document.querySelector('#markForm button');
+        btn.disabled = true;
+        btn.textContent = 'Добавляем…';
+
+        try {
+          const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/sb_app_mark', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'apikey': SUPABASE_ANON_KEY,
+              'Authorization': 'Bearer ' + SUPABASE_ANON_KEY
+            },
+            body: JSON.stringify({
+              p_share_code: code,
+              p_name: name,
+              p_item: item,
+              p_amount: amount,
+              p_is_driver: isDriver
+            })
+          });
+
+          if (res.ok) {
+            location.reload();
+          } else {
+            const errText = await res.text();
+            alert('Не получилось добавить: ' + errText);
+            btn.disabled = false;
+            btn.textContent = 'Добавить';
+          }
+        } catch (err) {
+          alert('Ошибка связи: ' + err.message);
+          btn.disabled = false;
+          btn.textContent = 'Добавить';
+        }
+      });
+    }
+
+    function formatDate(iso) {
+      if (!iso) return 'суббота';
+      const d = new Date(iso);
+      const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+      return d.getDate() + ' ' + months[d.getMonth()];
+    }
+
+    function formatMoney(v) {
+      return Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' ₽';
+    }
+
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
